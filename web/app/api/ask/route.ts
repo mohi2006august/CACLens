@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { API_URL } from "@/lib/api";
+import { API_URL, apiHeaders } from "@/lib/api";
 
 // Same-origin proxy for /v1/ask so the browser never needs the API's address or CORS.
 export async function POST(request: Request) {
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     const res = await fetch(new URL("/v1/ask", API_URL), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...apiHeaders() },
       body: JSON.stringify(body),
       cache: "no-store",
     });

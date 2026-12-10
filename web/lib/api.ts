@@ -4,6 +4,12 @@
 export const API_URL =
   process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Server-side only: the API key never ships to the browser (no NEXT_PUBLIC_ prefix). */
+export function apiHeaders(): Record<string, string> {
+  const key = process.env.CACLENS_API_KEY;
+  return key ? { Authorization: `Bearer ${key}` } : {};
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -22,7 +28,7 @@ export async function api<T>(path: string, params: Params = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(url, { cache: "no-store" });
+    res = await fetch(url, { cache: "no-store", headers: apiHeaders() });
   } catch {
     throw new ApiError(`Cannot reach the CACLens API at ${API_URL}. Start it with: uv run caclens serve`, 0);
   }

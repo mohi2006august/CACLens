@@ -64,6 +64,7 @@ class Settings:
     alert_threshold_pct: float
     alert_min_customers: int
     cors_origins: tuple[str, ...]
+    api_key: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -82,6 +83,7 @@ class Settings:
             alert_threshold_pct=_env_float("CACLENS_ALERT_THRESHOLD_PCT", 0.30),
             alert_min_customers=_env_int("CACLENS_ALERT_MIN_CUSTOMERS", 5),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            api_key=os.environ.get("CACLENS_API_KEY") or None,
         )
 
 

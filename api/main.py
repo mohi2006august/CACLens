@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import hmac
 import json
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
 from functools import lru_cache
@@ -12,8 +13,9 @@ from typing import Annotated, Any, cast, get_args
 import duckdb
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from api import qa
 from api.analytics import cohorts, dashboard, optimiser
@@ -41,6 +43,34 @@ app = FastAPI(
     version="0.1.0",
     description="Channel-level CAC, LTV:CAC and payback metrics with plain-English Q&A.",
 )
+# Paths that stay open when an API key is configured (load balancers poll health).
+OPEN_PATHS = frozenset({"/v1/health"})
+
+
+def _supplied_key(request: Request) -> str:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.headers.get("x-api-key", "").strip()
+
+
+async def _require_api_key(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """With CACLENS_API_KEY set, every /v1 endpoint but health needs that key."""
+    key = get_settings().api_key
+    path = request.url.path
+    protected = bool(key) and path.startswith("/v1/") and path not in OPEN_PATHS
+    if protected and not hmac.compare_digest(_supplied_key(request).encode(), str(key).encode()):
+        log.warning("api_auth_rejected", path=path)
+        return JSONResponse(status_code=401, content={"detail": "missing or invalid API key"},
+                            headers={"WWW-Authenticate": "Bearer"})
+    return await call_next(request)
+
+
+# Added before CORS so CORS stays outermost: preflights never need the key and 401s still
+# carry CORS headers the browser can read.
+app.add_middleware(BaseHTTPMiddleware, dispatch=_require_api_key)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(get_settings().cors_origins),
@@ -107,6 +137,7 @@ def health() -> dict[str, Any]:
         if bounds.last_complete_revenue_month else None,
         "alerts_ready": alerts_ready,
         "qa_planner": "claude" if qa.claude_configured() else "rules",
+        "auth": "api_key" if get_settings().api_key else "none",
     }
 
 
