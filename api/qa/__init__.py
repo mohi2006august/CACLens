@@ -6,13 +6,15 @@ import os
 from datetime import date
 
 import anthropic
+import duckdb
 
 from api.analytics.common import data_bounds, semantic_layer
-from api.config import get_settings
+from api.config import Settings, get_settings
 from api.log import get_logger
 from api.qa.agent import ClaudeAgent
 from api.qa.answer import Answer, AskContext
 from api.qa.rules import RulePlanner
+from api.semantic import SemanticLayer
 from api.warehouse import connect
 
 log = get_logger(__name__)
@@ -40,20 +42,37 @@ def ask(question: str, fully_loaded: bool = False,
             attribution_model=attribution_model,
             fully_loaded=fully_loaded,
         )
-        if claude_configured():
-            try:
-                agent = ClaudeAgent(layer, settings.qa_model, api_key=settings.anthropic_api_key)
-                return agent.ask(conn, question, ctx)
-            except anthropic.RateLimitError as exc:
-                log.warning("qa_claude_rate_limited", error=str(exc))
-            except anthropic.APIStatusError as exc:
-                log.error("qa_claude_api_error", status=exc.status_code, error=str(exc))
-            except anthropic.APIConnectionError as exc:
-                log.warning("qa_claude_unreachable", error=str(exc))
-        answer = RulePlanner(layer).ask(conn, question, ctx)
-        if claude_configured():
-            answer.answer += " (Answered by the offline planner because Claude was unavailable.)"
-        return answer
+        return answer(layer, conn, question, ctx, claude_configured(), settings)
+
+
+def _claude_answer(layer: SemanticLayer, conn: duckdb.DuckDBPyConnection, question: str,
+                   ctx: AskContext, settings: Settings) -> Answer | None:
+    """Claude's answer, or None (logged) when it fails for any reason."""
+    try:
+        agent = ClaudeAgent(layer, settings.qa_model, api_key=settings.anthropic_api_key)
+        return agent.ask(conn, question, ctx)
+    except anthropic.RateLimitError as exc:
+        log.warning("qa_claude_rate_limited", error=str(exc))
+    except anthropic.APIStatusError as exc:
+        log.error("qa_claude_api_error", status=exc.status_code, error=str(exc))
+    except anthropic.APIConnectionError as exc:
+        log.warning("qa_claude_unreachable", error=str(exc))
+    except Exception as exc:  # a bug in the agent loop must not take Q&A down with it
+        log.exception("qa_claude_failed", error_type=type(exc).__name__, error=str(exc))
+    return None
+
+
+def answer(layer: SemanticLayer, conn: duckdb.DuckDBPyConnection, question: str,
+           ctx: AskContext, use_claude: bool, settings: Settings) -> Answer:
+    """Answer with Claude when configured, else (or if Claude fails) the offline planner."""
+    if use_claude:
+        result = _claude_answer(layer, conn, question, ctx, settings)
+        if result is not None:
+            return result
+    fallback = RulePlanner(layer).ask(conn, question, ctx)
+    if use_claude:
+        fallback.answer += " (Answered by the offline planner because Claude was unavailable.)"
+    return fallback
 
 
 __all__ = ["Answer", "AskContext", "ask", "claude_configured"]

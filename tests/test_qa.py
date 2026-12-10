@@ -142,3 +142,23 @@ def test_agent_handles_refusals(layer: SemanticLayer) -> None:
     client = FakeClient([Response("refusal", [])])
     answer = ClaudeAgent(layer, "m", client=client).ask(_conn(), "something", CTX)
     assert "can't help" in answer.answer
+
+
+def test_unexpected_agent_failure_falls_back_to_the_offline_planner(
+    layer: SemanticLayer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import api.qa as qa_module
+    from api.config import Settings
+
+    class BrokenAgent:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def ask(self, *_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("bug in the agent loop")
+
+    monkeypatch.setattr(qa_module, "ClaudeAgent", BrokenAgent)
+    answer = qa_module.answer(layer, _conn(), "What was Meta CAC in March?", CTX,
+                              use_claude=True, settings=Settings.from_env())
+    assert answer.planner == "rules"
+    assert answer.answer.startswith("CAC was") and "offline planner" in answer.answer
