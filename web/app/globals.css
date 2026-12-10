@@ -748,3 +748,67 @@ kbd {
     animation: none !important;
   }
 }
+
+/* Share annotated view (DESIGN.md §2) -------------------------------------- */
+.note-callout {
+  border-left: 3px solid var(--accent);
+  margin-bottom: var(--s4);
+}
+.note-callout p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.share-card {
+  margin-bottom: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.share-card textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-input);
+  padding: 8px 10px;
+  resize: vertical;
+  width: 100%;
+}
+.share-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex-wrap: wrap;
+}
+.share-hint {
+  margin-left: auto;
+  font-size: 12px;
+}
+
+@media print {
+  .sidebar,
+  .controls,
+  .no-print,
+  details.table-fallback {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+  }
+  .main {
+    padding: 0;
+    max-width: none;
+  }
+  body {
+    background: #fff;
+  }
+  .card {
+    break-inside: avoid;
+  }
+}
+.share-link {
+  width: 100%;
+  font-size: 12px;
+}

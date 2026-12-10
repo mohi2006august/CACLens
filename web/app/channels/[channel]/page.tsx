@@ -10,7 +10,9 @@ import { AlertLine, ErrorState, KpiTile, PageHead } from "@/components/ui";
 import { api, type ChannelDetail, type Health, type Row } from "@/lib/api";
 import { channelLabel } from "@/lib/channels";
 import { currency, currencyCompact, modelLabel, number, pct, rangeLabel, ratio, months, segmentLabel } from "@/lib/format";
-import { resolveView, type SearchParams } from "@/lib/range";
+import { ShareView } from "@/components/ShareView";
+import { param, resolveView, type SearchParams } from "@/lib/range";
+import { MAX_NOTE } from "@/lib/share";
 
 type Props = { params: Promise<{ channel: string }>; searchParams: Promise<SearchParams> };
 
@@ -30,6 +32,7 @@ function change(cur: Row, prev: Row, key: string): number | null {
 export default async function ChannelPage({ params, searchParams }: Props) {
   const { channel } = await params;
   const sp = await searchParams;
+  const note = param(sp, "note")?.trim().slice(0, MAX_NOTE) || undefined;
   let data: ChannelDetail;
   let view = resolveView(sp);
   try {
@@ -93,6 +96,13 @@ export default async function ChannelPage({ params, searchParams }: Props) {
         <Controls />
       </Suspense>
 
+      {note && (
+        <aside className="card note-callout" aria-label="Note shared with this view">
+          <span className="kpi-label">Note shared with this view</span>
+          <p>{note}</p>
+        </aside>
+      )}
+
       {data.alerts.length > 0 && (
         <section className="card" style={{ marginBottom: 16 }} aria-label="Open alerts">
           {data.alerts.map((a) => (
@@ -109,6 +119,10 @@ export default async function ChannelPage({ params, searchParams }: Props) {
         <KpiTile label="Lead to customer" metric="customer_cvr" value={n(cur, "customer_cvr")} change={change(cur, prev, "customer_cvr")} format="percent" upIsGood />
         <KpiTile label="New customers" metric="new_customers" value={n(cur, "new_customers")} change={change(cur, prev, "new_customers")} format="number" upIsGood />
       </section>
+
+      <Suspense fallback={null}>
+        <ShareView start={data.period.start} end={data.period.end} initialNote={note} />
+      </Suspense>
 
       <div className="grid grid-2" style={{ marginBottom: 16 }}>
         <section className="card">
