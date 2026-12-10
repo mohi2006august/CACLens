@@ -1,0 +1,66 @@
+# CACLens stack:  docker compose up --build
+#   web  http://localhost:3000   API  http://localhost:8000   (Dagster: --profile orchestrator, :3001)
+# Uses the synthetic demo data by default. For real data put CACLENS_DEMO=false and the
+# connector variables from .env.example in a .env file next to this one.
+
+x-python: &python
+  build: .
+  image: caclens-python
+  env_file:
+    - path: .env
+      required: false
+  environment: &python-env
+    WAREHOUSE_URL: /app/data/caclens.duckdb
+    CACLENS_SERVING_DIR: /app/data/serving
+  volumes:
+    - caclens-data:/app/data
+
+services:
+  # One-shot: load data, dbt build + tests, alerts, then publish a serving snapshot
+  # (about a minute on the demo data; re-run with `docker compose run --rm refresh`).
+  # The API starts without waiting and keeps serving the last good snapshot if a refresh fails.
+  refresh:
+    <<: *python
+    command: ["caclens", "refresh"]
+    restart: "no"
+
+  api:
+    <<: *python
+    command: ["caclens", "serve", "--host", "0.0.0.0", "--port", "8000"]
+    ports: ["8000:8000"]
+    environment:
+      <<: *python-env
+      CACLENS_CORS_ORIGINS: http://localhost:3000
+      CACLENS_API_KEY: ${CACLENS_API_KEY:-}  # empty = open API; set it in .env to require a key
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+    image: caclens-web
+    ports: ["3000:3000"]
+    environment:
+      API_URL: http://api:8000
+      CACLENS_API_KEY: ${CACLENS_API_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Daily schedule and pipeline UI (optional): docker compose --profile orchestrator up
+  dagster:
+    <<: *python
+    profiles: ["orchestrator"]
+    command: ["dagster", "dev", "-h", "0.0.0.0", "-p", "3001"]
+    ports: ["3001:3001"]
+    restart: unless-stopped
+
+volumes:
+  caclens-data:

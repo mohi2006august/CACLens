@@ -104,6 +104,18 @@ uv run caclens eval --planner claude  # same 100 questions against Claude (uses 
 
 Interactive docs at <http://localhost:8000/docs>.
 
+**Authentication.** The API is open by default for local use. Set `CACLENS_API_KEY` and every `/v1` endpoint except `/v1/health` requires `Authorization: Bearer <key>` (or `X-API-Key: <key>`). Give the web app the same variable: it sends the key from the server only, so it never reaches the browser. This is one shared key, not user accounts; put the web app behind your SSO or VPN if people outside the team can reach it.
+
+## Running with Docker
+
+```bash
+docker compose up --build        # web on :3000, API on :8000, demo data
+```
+
+The `refresh` service loads data, runs `dbt build` and the alerts, then publishes a serving snapshot. It takes about a minute on the demo data, and the web app shows "No data yet" until then. Re-run it with `docker compose run --rm refresh`. For the daily schedule and the pipeline UI, add the Dagster service: `docker compose --profile orchestrator up` (on :3001). Warehouse, snapshots and pipeline state live in the `caclens-data` volume.
+
+For real data, put `CACLENS_DEMO=false`, the connector variables and optionally `CACLENS_API_KEY` in a `.env` file next to `docker-compose.yml`. The warehouse is a DuckDB file in that volume. Run one stack per company; there is no hosted warehouse or multi-user store yet (see the decision log in `BRAIN.md`).
+
 ## Development
 
 | Command | What it does |
